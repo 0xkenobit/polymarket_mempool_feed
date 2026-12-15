@@ -1,0 +1,7 @@
+run/
+bin/
+node_modules/
+*.log
+*.ndjson
+.env
+.DS_Store

@@ -1,0 +1,13 @@
+{
+  "name": "polymarket-mempool-feed",
+  "version": "0.1.0",
+  "description": "Live stream of pending Polymarket trades from the Polygon mempool: listener, decoder, safety checks and a local WebSocket feed. No npm dependencies.",
+  "license": "MIT",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node src/nonces.test.js",
+    "feed": "node src/feed.js",
+    "relay": "node src/obrelay.js"
+  }
+}

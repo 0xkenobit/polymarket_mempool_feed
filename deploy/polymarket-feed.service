@@ -1,0 +1,25 @@
+# systemd unit (alternative to scripts/feedctl.sh + the cron watchdog).
+# Copy to /etc/systemd/system/, fix User and the two paths, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now polymarket-feed
+[Unit]
+Description=Polymarket mempool trade feed
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=feed
+WorkingDirectory=/opt/polymarket_mempool_feed
+Environment=FEED_DIR=/opt/polymarket_mempool_feed/run
+Environment=POLYCLI=/opt/polymarket_mempool_feed/bin/polycli
+Environment=FEED_SENSORS=3
+Environment=FEED_PORT=18900
+# Environment=FEED_RPC_URLS=https://your-paid-endpoint,https://polygon-bor-rpc.publicnode.com
+ExecStart=/usr/bin/node src/feed.js
+Restart=always
+RestartSec=5
+Nice=5
+NoNewPrivileges=true
+MemoryMax=6G
+
+[Install]
+WantedBy=multi-user.target
