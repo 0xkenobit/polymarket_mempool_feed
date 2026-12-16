@@ -1,6 +1,17 @@
 # polymarket_mempool_feed
 
-See a Polymarket trade **before it is mined**.
+> ⚠️ **Notice, 2026-12-16: the early signal is currently gone.** Since
+> 2026-12-14 Polymarket's trade transactions are no longer seen pending on
+> the public Polygon network. In a five-minute sample this feed decoded 464
+> trade transactions; none was still pending when first heard (406 were
+> already mined, 58 came from a sender we could not judge). The decoder works,
+> but the feed sends nothing for trades, because it refuses transactions that
+> are already mined. Likely cause, not proven: operators now submit privately
+> to block producers. Redemptions, merges, splits, deposits and the orderbook
+> relay are unaffected. If you need every fill, read the exchange's
+> `OrderFilled` logs from confirmed blocks.
+
+Built to show a Polymarket trade **before it is mined**.
 
 A complete trade feed, not only a decoder: it runs the listeners on the
 Polygon peer-to-peer network, picks out the transactions that settle
@@ -381,6 +392,7 @@ transaction and your program.
 
 ## Limits
 
+- **Since 2026-12-14 no trade has been seen pending** (see the notice at the top).
 - **Not every trade crosses the public mempool.** With three listeners we
   still saw a rare trade arrive only in its block. Treat the feed as fast, not
   complete, and reconcile against Polymarket's API.
