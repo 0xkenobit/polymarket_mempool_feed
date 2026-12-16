@@ -57,7 +57,9 @@ program written for that service can usually switch by changing its URL.
 | `book_snapshot`, `price_change` (relay, port 18901) | Live | Polymarket book stream |
 
 Decoded exchanges: CTF Exchange, NegRisk CTF Exchange, and ExchangeV3
-(Protocol V2 markets). Each trade carries wallet, side, price, shares, token
+(Protocol V2 markets). Since 2026-12-14 operators send trades as a **batch**
+to ExchangeV3 instead of calling an exchange directly; both forms are decoded
+(observed on chain, not documented by Polymarket). Each trade carries wallet, side, price, shares, token
 id, order hash, and the market's slug, title and outcome names.
 
 ---
@@ -186,7 +188,7 @@ mkdir -p bin && cp /tmp/polygon-cli/out/polycli bin/polycli && bin/polycli versi
 npm test
 ```
 
-Expected: `nonces: all checks passed`.
+Expected: both test files report that all checks passed.
 
 ### 5. Start the feed
 
@@ -383,6 +385,10 @@ transaction and your program.
   still saw a rare trade arrive only in its block. Treat the feed as fast, not
   complete, and reconcile against Polymarket's API.
 - **Combo (parlay) bets are not decoded.**
+- **A batch can carry several trades, and each has its own gas allowance.**
+  We have not checked whether one trade in a batch can fail while the batch
+  still succeeds. If it can, a mined batch may contain a trade that did not
+  settle.
 - **Trades are pending only.** No confirmed frame, no fee field.
 - **A burst of several hundred trades in a few seconds** is the case the
   block follower was built for. It has passed tests and quiet days; it has not
@@ -397,7 +403,7 @@ transaction and your program.
 
 | File | Job |
 |---|---|
-| `src/decode.js`, `src/keccak.js` | Exchange calldata → orders, fills, order hashes |
+| `src/decode.js`, `src/decode.test.js`, `src/keccak.js` | Exchange calldata (direct or batched) → orders, fills, order hashes; and its test |
 | `src/frames.js` | Decoded trade → WebSocket frames |
 | `src/feed.js` | Starts the listeners, runs the guards, serves the WebSocket |
 | `src/nonces.js`, `src/nonces.test.js` | Block follower for the freshness check, and its test |

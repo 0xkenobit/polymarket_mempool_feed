@@ -251,16 +251,20 @@ async function onTx(d, rpcPort, s) {
   let tx = await rpc(rpcPort, 'eth_getTransactionByHash', [d.hash]);
   if (!tx || !tx.input) { await new Promise((r) => setTimeout(r, 15)); tx = await rpc(rpcPort, 'eth_getTransactionByHash', [d.hash]); }
   if (!tx || !tx.input) { st.noInput++; seen.delete(hash); return; }   // let another sensor try
-  let dec;
-  try { dec = D.decodeMatch({ to, input: tx.input, hash }); } catch (e) { st.threw++; log('DECODE_FAIL', hash, e.message); return; }
-  if (!dec) { st.notMatch++; return; }
+  // One transaction can carry several match calls (a batch, decode.js): each is delivered on its own.
+  let decs;
+  try { decs = D.decodeAll({ to, input: tx.input, hash }); } catch (e) { st.threw++; log('DECODE_FAIL', hash, e.message); return; }
+  if (!decs.length) { st.notMatch++; return; }
   st.decoded++;
-  const tokens = [...new Set(dec.trades.map((t) => t.order.tokenId.toString()))];
-  for (const t of tokens) meta.get(t);                           // paced cache warming for every market that trades
-  const item = { at: now, dec, wallets: walletsOf(dec), tokens, verify: { from, nonce, to } };
-  recent.push(item);
+  for (const dec of decs) {
+    const tokens = [...new Set(dec.trades.map((t) => t.order.tokenId.toString()))];
+    for (const t of tokens) meta.get(t);                           // paced cache warming for every market that trades
+    // The operator check stays on `to`, the contract the sender called (the batch entry point).
+    const item = { at: now, dec, wallets: walletsOf(dec), tokens, verify: { from, nonce, to } };
+    recent.push(item);
+    deliver(item, null);
+  }
   while (recent.length && recent[0].at < now - REPLAY_MS) recent.shift();
-  deliver(item, null);
 }
 
 // ── clients ────────────────────────────────────────────────────────────────

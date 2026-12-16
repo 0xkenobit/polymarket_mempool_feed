@@ -21,7 +21,9 @@ const { keccak256 } = require('./keccak');
 const EXCHANGES = {
   '0xe111180000d2663c0091e4f400237545b87b996b': { name: 'ctf', sel: '0x3c2b4399' },
   '0xe2222d279d744050d28e00520010520000310f59': { name: 'negrisk', sel: '0x3c2b4399' },
-  '0xe3333700ca9d93003f00f0f71f8515005f6c00aa': { name: 'v3', sel: '0x0fb25ba4' },
+  // 0xe75cf6e5 (OBSERVED since 2026-12-14, about 1 in 25 ExchangeV3 calls): the same seven leading
+  // arguments as 0x0fb25ba4 plus one trailing array we do not read.
+  '0xe3333700ca9d93003f00f0f71f8515005f6c00aa': { name: 'v3', sel: '0x0fb25ba4', also: ['0xe75cf6e5'] },
 };
 
 const ORDER_TYPE = 'Order(uint256 salt,address maker,address signer,uint256 tokenId,uint256 makerAmount,uint256 takerAmount,uint8 side,uint8 signatureType,uint256 timestamp,bytes32 metadata,bytes32 builder)';
@@ -92,14 +94,66 @@ function legOf(o, fill) {
 }
 
 /**
+ * Since 2026-12-14 (OBSERVED on chain, not documented by Polymarket) operators no longer call the match
+ * function directly. Every exchange transaction goes to the ExchangeV3 address as a BATCH whose items each
+ * carry one of the two match calls above, unchanged:
+ *
+ *   0xc4dceb97  (Item[])  Item = (bytes32 id, uint256 gas, bytes call)                  call runs on ExchangeV3
+ *   0x8a1f247f  (Item[])  Item = (bytes32 id, address target, uint256 gas, bytes call)  call runs on `target`
+ *
+ * `id` and `gas` are our names for words we do not use. An item whose call is not a match call for its
+ * exchange is skipped; a recognised item that does not parse throws (never a partial trade).
+ */
+const V3 = '0xe3333700ca9d93003f00f0f71f8515005f6c00aa';
+const BATCHES = { '0xc4dceb97': { targetWord: false }, '0x8a1f247f': { targetWord: true } };
+
+/** The inner calls of a batch transaction: [{ to, input }]. null when `tx` is not a batch. */
+function unwrapBatch(tx) {
+  const to = (tx.to || '').toLowerCase();
+  const kind = to === V3 && tx.input ? BATCHES[tx.input.slice(0, 10).toLowerCase()] : null;
+  if (!kind) return null;
+  const r = new Reader(tx.input.slice(10));
+  const base = r.n(0), len = r.n(base);
+  if (len > 200) throw new Error('implausible batch length ' + len);
+  const out = [];
+  for (let i = 0; i < len; i++) {
+    const at = base + 32 + r.n(base + 32 + 32 * i);
+    const target = kind.targetWord ? '0x' + r.raw(at + 32 + 12, 20).toString('hex') : V3;
+    const bytesAt = at + r.n(at + (kind.targetWord ? 96 : 64));
+    const n = r.n(bytesAt);
+    if (bytesAt + 32 + n > r.b.length) throw new Error('batch item runs past the end');
+    out.push({ to: target, input: '0x' + r.raw(bytesAt + 32, n).toString('hex') });
+  }
+  return out;
+}
+
+/**
+ * Every match call a transaction carries, direct or inside a batch.
  * @param {{to:string,input:string,hash?:string}} tx
- * @returns {null | object} null when the tx is not an exchange match call.
+ * @returns {object[]} [] when the tx carries no match call.
+ */
+function decodeAll(tx) {
+  const inner = unwrapBatch(tx);
+  if (!inner) { const d = decodeCall(tx); return d ? [d] : []; }
+  const out = [];
+  for (const c of inner) { const d = decodeCall({ to: c.to, input: c.input, hash: tx.hash }); if (d) out.push(d); }
+  return out;
+}
+
+/** The first match call of a transaction, or null. Kept for callers that handle one call per transaction. */
+function decodeMatch(tx) { return decodeAll(tx)[0] || null; }
+
+/**
+ * One DIRECT match call.
+ * @param {{to:string,input:string,hash?:string}} tx
+ * @returns {null | object} null when the call is not an exchange match call.
  * Throws on a recognised call that does not parse — never returns a partial trade.
  */
-function decodeMatch(tx) {
+function decodeCall(tx) {
   const to = (tx.to || '').toLowerCase();
   const ex = EXCHANGES[to];
-  if (!ex || !tx.input || tx.input.slice(0, 10).toLowerCase() !== ex.sel) return null;
+  const sel = tx.input ? tx.input.slice(0, 10).toLowerCase() : '';
+  if (!ex || (sel !== ex.sel && !(ex.also || []).includes(sel))) return null;
   const r = new Reader(tx.input.slice(10));
   let conditionId = null, taker, makers, makerFills, takerFill, takerReceive = null;
   if (ex.sel === '0x3c2b4399') {
@@ -135,4 +189,4 @@ function decodeMatch(tx) {
   return { txHash: tx.hash, exchange: to, exchangeName: ex.name, conditionId, takerWallet: taker.maker, trades };
 }
 
-module.exports = { decodeMatch, setDomain, domainSeparator, EXCHANGES, ORDER_TYPEHASH };
+module.exports = { decodeMatch, decodeAll, unwrapBatch, setDomain, domainSeparator, EXCHANGES, ORDER_TYPEHASH };
